@@ -10,10 +10,12 @@ class ProxmoxShellPanel extends LitElement {
       :host {
         display: flex;
         flex-direction: column;
-        height: 100%;
+        /* Жестко фиксируем высоту на весь экран */
+        height: 100vh; 
         width: 100%;
         background-color: #1e1e1e;
         box-sizing: border-box;
+        overflow: hidden;
       }
       .toolbar {
         display: flex;
@@ -39,21 +41,23 @@ class ProxmoxShellPanel extends LitElement {
       
       #terminal-container {
         flex-grow: 1;
-        padding: 0;
+        /* Жестко ограничиваем область терминала */
+        position: relative; 
         overflow: hidden;
-        position: relative;
+        padding: 10px;
+        box-sizing: border-box;
       }
       #terminal {
         height: 100%;
         width: 100%;
       }
       
-      /* Отключаем встроенное выделение xterm.js, чтобы оно не рисовало артефакты */
+      /* Отключаем встроенное выделение xterm.js */
       .xterm .xterm-selection {
         display: none !important;
       }
       
-      /* Разрешаем нативное выделение текста браузером */
+      /* Разрешаем нативное выделение текста */
       .xterm .xterm-rows {
         user-select: text !important;
         -webkit-user-select: text !important;
@@ -78,8 +82,9 @@ class ProxmoxShellPanel extends LitElement {
       fontSize: 14,
       fontFamily: 'monospace',
       theme: { background: '#1e1e1e' },
-      rendererType: 'dom', // DOM-рендерер создает настоящие HTML-элементы для текста
-      allowProposedApi: false
+      rendererType: 'dom',
+      allowProposedApi: false,
+      scrollback: 5000 // Ограничиваем буфер прокрутки, чтобы не жрало память
     });
     
     this.fitAddon = new FitAddon();
@@ -88,41 +93,36 @@ class ProxmoxShellPanel extends LitElement {
     const terminalDiv = this.shadowRoot.getElementById('terminal');
     if (terminalDiv) {
         this.term.open(terminalDiv);
+        // Даем время DOM-у отрисоваться и делаем fit
         setTimeout(() => this.fitAddon.fit(), 100);
     }
 
     this.startShell();
 
     // --- ОБРАБОТКА КЛАВИАТУРЫ ---
-    // Мы перехватываем события ДО того, как они попадут в xterm.js
     terminalDiv.addEventListener('keydown', (e) => {
-        // ВСТАВКА (Ctrl+V или Shift+Insert)
+        // ВСТАВКА
         if (((e.ctrlKey || e.metaKey) && e.key === 'v') || (e.shiftKey && e.key === 'Insert')) {
-            e.preventDefault(); // Блокируем xterm.js (это предотвращает двойную вставку)
+            e.preventDefault(); 
             e.stopPropagation();
-            
             navigator.clipboard.readText().then(text => {
-                if (text) {
-                    // Отправляем текст напрямую в WebSocket, минуя xterm.js
-                    this.sendCommand(text);
-                }
+                if (text) this.sendCommand(text);
             }).catch(err => console.warn('Ошибка вставки:', err));
         }
 
-        // КОПИРОВАНИЕ (Ctrl+C)
+        // КОПИРОВАНИЕ
         if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
             const selection = window.getSelection().toString();
             if (selection && selection.length > 0) {
                 e.preventDefault();
                 e.stopPropagation();
                 navigator.clipboard.writeText(selection).catch(err => console.warn(err));
-                window.getSelection().removeAllRanges(); // Убираем выделение
+                window.getSelection().removeAllRanges(); 
             }
-            // Если нет выделения, Ctrl+C не блокируем - xterm отправит ^C на сервер
         }
-    }, true); // capture: true - перехватываем раньше xterm.js
+    }, true);
 
-    // Отправляем ввод пользователя (обычный набор)
+    // Отправляем ввод пользователя
     this.term.onData((data) => {
       if (this.hass) {
         this.hass.connection.sendMessage({
@@ -132,7 +132,7 @@ class ProxmoxShellPanel extends LitElement {
       }
     });
 
-    // Обработка изменения размера
+    // Обработка изменения размера окна
     this._onResize = () => {
         if (this.fitAddon) this.fitAddon.fit();
     };
