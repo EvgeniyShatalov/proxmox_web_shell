@@ -39,7 +39,6 @@ class SSHSession:
             client = paramiko.SSHClient()
             client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
             
-            # Выносим в отдельную функцию для корректной работы executor
             def _do_connect():
                 client.connect(
                     hostname=self.host,
@@ -108,26 +107,29 @@ async def ws_start(hass: HomeAssistant, connection, msg):
         connection.send_error(msg["id"], "not_configured", "Integration not configured")
         return
 
+    # Используем уникальный ключ на основе id объекта соединения
+    session_key = id(connection)
+    
     session = SSHSession(
         hass,
-        connection.id,
+        session_key,
         entry_data[CONF_HOST],
         entry_data[CONF_USERNAME],
         entry_data["key_path"],
     )
     
     if await session.connect():
-        SESSIONS[connection.id] = session
+        SESSIONS[session_key] = session
         connection.send_result(msg["id"], {"status": "connected"})
-        hass.async_create_task(stream_output(hass, connection, session))
+        hass.async_create_task(stream_output(hass, connection, session, session_key))
     else:
         err = getattr(session, 'error_msg', 'Unknown SSH error')
         connection.send_error(msg["id"], "connection_failed", err)
 
 
-async def stream_output(hass, connection, session):
+async def stream_output(hass, connection, session, session_key):
     """Фоновая задача: потоковая передача вывода SSH в браузер."""
-    while connection.id in SESSIONS:
+    while session_key in SESSIONS:
         output = await hass.async_add_executor_job(session.read_output)
         if output:
             connection.send_event({"type": "proxmox_shell/output", "output": output})
@@ -138,7 +140,8 @@ async def stream_output(hass, connection, session):
 @websocket_api.async_response
 async def ws_input(hass: HomeAssistant, connection, msg):
     """Принимает ввод из браузера."""
-    session = SESSIONS.get(connection.id)
+    session_key = id(connection)
+    session = SESSIONS.get(session_key)
     if session:
         await hass.async_add_executor_job(session.send_input, msg["data"])
     else:
@@ -149,7 +152,8 @@ async def ws_input(hass: HomeAssistant, connection, msg):
 @websocket_api.async_response
 async def ws_stop(hass: HomeAssistant, connection, msg):
     """Останавливает сессию."""
-    session = SESSIONS.pop(connection.id, None)
+    session_key = id(connection)
+    session = SESSIONS.pop(session_key, None)
     if session:
         await session.close()
 
