@@ -44,6 +44,7 @@ class ProxmoxShellPanel extends LitElement {
         padding: 10px;
         box-sizing: border-box;
         background-color: #1e1e1e;
+        cursor: text;
       }
       
       #terminal-output {
@@ -57,6 +58,27 @@ class ProxmoxShellPanel extends LitElement {
         word-wrap: break-word;
         outline: none;
       }
+
+      /* Мигающий курсор */
+      .cursor {
+        animation: blink 1s step-end infinite;
+        background-color: #e1e1e1;
+        color: #1e1e1e;
+      }
+      @keyframes blink {
+        50% { opacity: 0; }
+      }
+
+      /* Скрытое поле ввода */
+      #hidden-input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+        top: 0;
+        left: 0;
+        pointer-events: none;
+      }
     `;
   }
 
@@ -68,61 +90,67 @@ class ProxmoxShellPanel extends LitElement {
 
   async firstUpdated() {
     const terminalContainer = this.shadowRoot.getElementById('terminal-container');
-    const terminalOutput = this.shadowRoot.getElementById('terminal-output');
+    const hiddenInput = this.shadowRoot.getElementById('hidden-input');
 
-    terminalOutput.setAttribute('tabindex', '0');
-    terminalOutput.focus();
+    // Фокусируем скрытый инпут при клике на терминал
+    terminalContainer.addEventListener('click', () => {
+        hiddenInput.focus();
+    });
 
     this.startShell();
+  }
 
-    terminalOutput.addEventListener('keydown', (e) => {
-        if (((e.ctrlKey || e.metaKey) && e.key === 'v') || (e.shiftKey && e.key === 'Insert')) {
-            e.preventDefault(); 
-            navigator.clipboard.readText().then(text => {
-                if (text) this.sendCommand(text);
-            }).catch(err => console.warn('Ошибка вставки:', err));
-            return;
-        }
+  // Обработка обычного ввода (включая вставку из буфера)
+  handleInput(e) {
+    const text = e.target.value;
+    if (text) {
+        this.sendCommand(text);
+        e.target.value = ''; // Очищаем поле, чтобы не копилось
+    }
+  }
 
-        if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
-            const selection = window.getSelection().toString();
-            if (selection && selection.length > 0) {
-                e.preventDefault();
-                navigator.clipboard.writeText(selection).catch(err => console.warn(err));
-                window.getSelection().removeAllRanges(); 
-            }
-            return;
+  // Обработка специальных клавиш (Enter, Backspace, стрелки и т.д.)
+  handleKeyDown(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        this.sendCommand('\r');
+    } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        this.sendCommand('\x7f');
+    } else if (e.key === 'Tab') {
+        e.preventDefault();
+        this.sendCommand('\t');
+    } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        this.sendCommand('\x1b[A');
+    } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        this.sendCommand('\x1b[B');
+    } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        this.sendCommand('\x1b[D');
+    } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        this.sendCommand('\x1b[C');
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
+        const selection = window.getSelection().toString();
+        if (selection) {
+            e.preventDefault();
+            navigator.clipboard.writeText(selection).catch(err => console.warn(err));
+            window.getSelection().removeAllRanges();
+        } else {
+            // Если ничего не выделено, отправляем Ctrl+C (SIGINT) на сервер
+            e.preventDefault();
+            this.sendCommand('\x03'); 
         }
-
-        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
-            this.sendCommand(e.key);
-        }
-        
-        if (e.key === 'Enter') {
-            this.sendCommand('\r');
-            this.appendOutput('\n'); 
-        }
-        if (e.key === 'Backspace') {
-            this.sendCommand('\x7f');
-            if (this.lines[this.currentLine].length > 0) {
-                this.lines[this.currentLine] = this.lines[this.currentLine].slice(0, -1);
-                this.renderTerminal();
-            }
-        }
-        if (e.key === 'Tab') this.sendCommand('\t');
-    });
-
-    terminalContainer.addEventListener('click', () => {
-        terminalOutput.focus();
-    });
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
+        // Вставка обрабатывается нативно через поле input
+    }
   }
 
   appendOutput(text) {
     text = text.replace(/\x1b\[\?2004[hl]/g, '');
-    
-    // ИСПРАВЛЕНИЕ: Нормализуем переносы строк Windows (\r\n -> \n)
-    // Это предотвращает затирание предыдущих строк
-    text = text.replace(/\r\n/g, '\n');
+    text = text.replace(/\r\n/g, '\n'); // Нормализуем переносы
 
     let currentChunk = '';
     for (let i = 0; i < text.length; i++) {
@@ -135,7 +163,7 @@ class ProxmoxShellPanel extends LitElement {
         } else if (char === '\r') {
             this.lines[this.currentLine] += currentChunk;
             currentChunk = '';
-            this.lines[this.currentLine] = ''; // Сброс для прогресс-бара
+            this.lines[this.currentLine] = ''; 
         } else {
             currentChunk += char;
         }
@@ -157,7 +185,14 @@ class ProxmoxShellPanel extends LitElement {
 
     let htmlContent = '';
     for (let i = 0; i < this.lines.length; i++) {
-        htmlContent += this.parseAnsi(this.lines[i]) + '\n';
+        let parsedLine = this.parseAnsi(this.lines[i]);
+        
+        // Добавляем мигающий курсор в конец последней строки
+        if (i === this.lines.length - 1) {
+            parsedLine += '<span class="cursor">█</span>';
+        }
+        
+        htmlContent += parsedLine + '\n';
     }
     
     outputEl.innerHTML = htmlContent;
@@ -273,8 +308,20 @@ class ProxmoxShellPanel extends LitElement {
           Перезагрузить
         </button>
       </div>
+      
       <div id="terminal-container">
         <pre id="terminal-output"></pre>
+        <!-- Скрытое поле для перехвата ввода -->
+        <input 
+            id="hidden-input" 
+            type="text" 
+            @input=${this.handleInput} 
+            @keydown=${this.handleKeyDown}
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+        />
       </div>
     `;
   }

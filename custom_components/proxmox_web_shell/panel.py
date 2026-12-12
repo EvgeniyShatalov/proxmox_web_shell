@@ -31,11 +31,11 @@ async def async_register_panel(hass: HomeAssistant) -> None:
             hass,
             webcomponent_name=PANEL_NAME,
             frontend_url_path=DOMAIN,
-            module_url=f"{PANEL_URL}/proxmox-shell-panel.js?v=1.1.34",
+            module_url=f"{PANEL_URL}/proxmox-shell-panel.js?v=1.1.35",
             sidebar_title=PANEL_TITLE,
             sidebar_icon=PANEL_ICON,
             require_admin=True,
             embed_iframe=False,
         )
         hass.data[DOMAIN]["panel_object_registered"] = True
-        _LOGGER.info("Panel registered: %s", f"{PANEL_URL}/proxmox-shell-panel.js?v=1.1.34")
+        _LOGGER.info("Panel registered: %s", f"{PANEL_URL}/proxmox-shell-panel.js?v=1.1.35")
