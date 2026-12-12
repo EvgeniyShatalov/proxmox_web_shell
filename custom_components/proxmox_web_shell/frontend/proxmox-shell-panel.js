@@ -40,16 +40,15 @@ class ProxmoxShellPanel extends LitElement {
       
       #terminal-container {
         flex-grow: 1;
-        position: relative; 
-        /* Убираем overflow: auto, чтобы прокруткой управлял сам xterm.js */
-        overflow: hidden; 
+        position: relative;
+        /* Включаем стандартную прокрутку браузера */
+        overflow: auto; 
         padding: 10px;
         box-sizing: border-box;
-        /* Задаем минимальную высоту */
-        min-height: 300px; 
       }
       #terminal {
-        height: 100%;
+        /* Убираем 100% высоту, чтобы терминал мог расти и прокручиваться */
+        height: auto; 
         width: 100%;
       }
       
@@ -76,30 +75,24 @@ class ProxmoxShellPanel extends LitElement {
     }
 
     const { Terminal } = await import('https://cdn.jsdelivr.net/npm/xterm@5.3.0/+esm');
-    const { FitAddon } = await import('https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/+esm');
 
+    // ОТКАЗЫВАЕМСЯ ОТ FITADDON
     this.term = new Terminal({ 
       cursorBlink: true, 
       fontSize: 14,
       fontFamily: 'monospace',
       theme: { background: '#1e1e1e' },
-      rendererType: 'dom', // DOM-рендерер лучше для текста
+      rendererType: 'dom',
       allowProposedApi: false,
-      scrollback: 5000 // Задаем буфер прокрутки
+      // Жестко задаем размеры, чтобы терминал не "дергался"
+      cols: 100, 
+      rows: 30,
+      scrollback: 5000 
     });
-    
-    this.fitAddon = new FitAddon();
-    this.term.loadAddon(this.fitAddon);
     
     const terminalDiv = this.shadowRoot.getElementById('terminal');
     if (terminalDiv) {
         this.term.open(terminalDiv);
-        
-        // Первичный fit
-        setTimeout(() => {
-            this.fitAddon.fit();
-            this.term.scrollToBottom();
-        }, 150);
     }
 
     this.startShell();
@@ -133,15 +126,6 @@ class ProxmoxShellPanel extends LitElement {
         });
       }
     });
-
-    // Обработка изменения размера окна
-    this._onResize = () => {
-        if (this.fitAddon) {
-            this.fitAddon.fit();
-            this.term.scrollToBottom();
-        }
-    };
-    window.addEventListener('resize', this._onResize);
   }
 
   async startShell() {
@@ -154,8 +138,13 @@ class ProxmoxShellPanel extends LitElement {
         (event) => {
           if (event.output) {
             this.term.write(event.output);
-            // Принудительно прокручиваем вниз при получении новых данных
-            this.term.scrollToBottom();
+            // Прокручиваем контейнер вниз стандартными средствами браузера
+            setTimeout(() => {
+                const container = this.shadowRoot.getElementById('terminal-container');
+                if (container) {
+                    container.scrollTop = container.scrollHeight;
+                }
+            }, 10);
           }
         },
         { type: 'proxmox_shell/subscribe' } 
@@ -173,7 +162,6 @@ class ProxmoxShellPanel extends LitElement {
       this.hass.connection.sendMessage({ type: 'proxmox_shell/stop' });
     }
     if (this.unsub) this.unsub();
-    if (this._onResize) window.removeEventListener('resize', this._onResize);
     if (this.term) this.term.dispose();
   }
 
