@@ -31,14 +31,17 @@ class SSHSession:
         self.key_path = key_path
         self.client = None
         self.channel = None
+        self.error_msg = None
 
     async def connect(self) -> bool:
         """Устанавливает SSH-соединение и открывает оболочку."""
         try:
             client = paramiko.SSHClient()
             client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-            await self.hass.async_add_executor_job(
-                lambda: client.connect(
+            
+            # Выносим в отдельную функцию для корректной работы executor
+            def _do_connect():
+                client.connect(
                     hostname=self.host,
                     port=22,
                     username=self.username,
@@ -47,7 +50,10 @@ class SSHSession:
                     look_for_keys=False,
                     allow_agent=False,
                 )
-            )
+                return client
+
+            client = await self.hass.async_add_executor_job(_do_connect)
+            
             transport = client.get_transport()
             if transport:
                 transport.set_keepalive(30)
@@ -58,6 +64,7 @@ class SSHSession:
             return True
         except Exception as e:
             _LOGGER.error("SSH connection failed: %s", e)
+            self.error_msg = str(e)
             return False
 
     def send_input(self, data: str) -> None:
@@ -108,12 +115,14 @@ async def ws_start(hass: HomeAssistant, connection, msg):
         entry_data[CONF_USERNAME],
         entry_data["key_path"],
     )
+    
     if await session.connect():
         SESSIONS[connection.id] = session
         connection.send_result(msg["id"], {"status": "connected"})
         hass.async_create_task(stream_output(hass, connection, session))
     else:
-        connection.send_error(msg["id"], "connection_failed", "SSH connection failed")
+        err = getattr(session, 'error_msg', 'Unknown SSH error')
+        connection.send_error(msg["id"], "connection_failed", err)
 
 
 async def stream_output(hass, connection, session):
