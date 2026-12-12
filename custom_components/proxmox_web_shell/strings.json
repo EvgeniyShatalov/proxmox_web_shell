@@ -1,0 +1,26 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Proxmox Web Shell — Шаг 1",
+        "description": "Укажите IP-адрес сервера Proxmox и пользователя SSH.",
+        "data": {
+          "host": "IP-адрес или имя хоста Proxmox",
+          "username": "Пользователь SSH"
+        }
+      },
+      "ssh_key": {
+        "title": "Proxmox Web Shell — Шаг 2",
+        "description": "SSH-ключ сгенерирован. Скопируйте команду ниже и выполните её в консоли Proxmox (от имени пользователя {username}).\n\n**Публичный ключ:**\n```\n{public_key}\n```\n\n**Готовая команда для вставки в консоль Proxmox:**\n```bash\n{command}\n```\n\nПосле выполнения команды нажмите «Отправить».",
+        "data": {}
+      }
+    },
+    "error": {
+      "cannot_connect": "Не удалось подключиться по SSH. Убедитесь, что команда выполнена на Proxmox, и попробуйте снова.",
+      "key_generation_failed": "Не удалось сгенерировать SSH-ключ. Проверьте логи Home Assistant."
+    },
+    "abort": {
+      "already_configured": "Этот хост уже настроен."
+    }
+  }
+}
