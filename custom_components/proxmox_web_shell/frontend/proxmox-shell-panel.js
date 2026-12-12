@@ -41,7 +41,6 @@ class ProxmoxShellPanel extends LitElement {
       #terminal-container {
         flex-grow: 1;
         position: relative; 
-        /* Убираем overflow: auto, чтобы xterm управлял прокруткой сам */
         overflow: hidden; 
         padding: 10px;
         box-sizing: border-box;
@@ -51,15 +50,9 @@ class ProxmoxShellPanel extends LitElement {
         width: 100%;
       }
       
-      /* Отключаем встроенное выделение xterm.js */
+      /* Отключаем кастомное выделение xterm, оно все равно кривое в HA */
       .xterm .xterm-selection {
         display: none !important;
-      }
-      
-      /* Разрешаем нативное выделение текста */
-      .xterm .xterm-rows {
-        user-select: text !important;
-        -webkit-user-select: text !important;
       }
     `;
   }
@@ -81,7 +74,7 @@ class ProxmoxShellPanel extends LitElement {
       fontSize: 14,
       fontFamily: 'monospace',
       theme: { background: '#1e1e1e' },
-      rendererType: 'dom', // DOM-рендерер
+      rendererType: 'canvas', // Возвращаем Canvas, он стабильнее при прокрутке
       allowProposedApi: false,
       scrollback: 5000
     });
@@ -93,16 +86,15 @@ class ProxmoxShellPanel extends LitElement {
     if (terminalDiv) {
         this.term.open(terminalDiv);
         
-        // Первичный fit
+        // Даем время на инициализацию
         setTimeout(() => {
             this.fitAddon.fit();
-            this.term.scrollToBottom();
-        }, 150);
+        }, 200);
     }
 
     this.startShell();
 
-    // --- ОБРАБОТКА КЛАВИАТУРЫ ---
+    // Обработка клавиатуры
     terminalDiv.addEventListener('keydown', (e) => {
         if (((e.ctrlKey || e.metaKey) && e.key === 'v') || (e.shiftKey && e.key === 'Insert')) {
             e.preventDefault(); 
@@ -113,12 +105,12 @@ class ProxmoxShellPanel extends LitElement {
         }
 
         if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
-            const selection = window.getSelection().toString();
-            if (selection && selection.length > 0) {
+            const selection = this.term.getSelection();
+            if (selection) {
                 e.preventDefault();
                 e.stopPropagation();
                 navigator.clipboard.writeText(selection).catch(err => console.warn(err));
-                window.getSelection().removeAllRanges(); 
+                this.term.clearSelection(); // Очищаем выделение xterm
             }
         }
     }, true);
@@ -132,12 +124,8 @@ class ProxmoxShellPanel extends LitElement {
       }
     });
 
-    // Обработка изменения размера окна
     this._onResize = () => {
-        if (this.fitAddon) {
-            this.fitAddon.fit();
-            this.term.scrollToBottom();
-        }
+        if (this.fitAddon) this.fitAddon.fit();
     };
     window.addEventListener('resize', this._onResize);
   }
@@ -152,8 +140,8 @@ class ProxmoxShellPanel extends LitElement {
         (event) => {
           if (event.output) {
             this.term.write(event.output);
-            // Принудительно прокручиваем вниз при получении новых данных
-            this.term.scrollToBottom();
+            // Небольшая задержка, чтобы Canvas успел перерисоваться перед прокруткой
+            setTimeout(() => this.term.scrollToBottom(), 10);
           }
         },
         { type: 'proxmox_shell/subscribe' } 
