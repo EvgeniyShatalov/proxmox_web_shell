@@ -1,7 +1,7 @@
 {
   "domain": "proxmox_web_shell",
   "name": "Proxmox Web Shell",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "documentation": "https://github.com/EvgeniyShatalov/proxmox_web_shell",
   "issue_tracker": "https://github.com/EvgeniyShatalov/proxmox_web_shell/issues",
   "dependencies": ["http", "websocket_api"],
