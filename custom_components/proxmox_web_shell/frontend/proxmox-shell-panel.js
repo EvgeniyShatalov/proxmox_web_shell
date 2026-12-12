@@ -73,14 +73,21 @@ class ProxmoxShellPanel extends LitElement {
     const { Terminal } = await import('https://cdn.jsdelivr.net/npm/xterm@5.3.0/+esm');
     const { FitAddon } = await import('https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/+esm');
 
+    // Принудительно используем Canvas-рендерер и отключаем "умные" фичи,
+    // которые вызывают задвоение в Shadow DOM
     this.term = new Terminal({ 
       cursorBlink: true, 
       fontSize: 14,
+      fontFamily: 'monospace', // Используем стандартный моноширинный шрифт
       theme: { 
         background: '#1e1e1e',
         selectionBackground: '#264f78'
       },
-      allowProposedApi: true 
+      rendererType: 'canvas', // Явно указываем Canvas
+      allowProposedApi: false, // Отключаем экспериментальные API
+      allowTransparency: false,
+      convertEol: true,
+      scrollback: 1000
     });
     
     this.fitAddon = new FitAddon();
@@ -92,7 +99,6 @@ class ProxmoxShellPanel extends LitElement {
         this.fitAddon.fit();
         
         // ЖЕСТКАЯ БЛОКИРОВКА КОНТЕКСТНОГО МЕНЮ (Фаза перехвата)
-        // Срабатывает раньше, чем браузер успевает показать меню
         this.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             e.stopPropagation();
