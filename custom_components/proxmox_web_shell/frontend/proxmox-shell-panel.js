@@ -90,6 +90,15 @@ class ProxmoxShellPanel extends LitElement {
     if (terminalDiv) {
         this.term.open(terminalDiv);
         this.fitAddon.fit();
+        
+        // ЖЕСТКАЯ БЛОКИРОВКА КОНТЕКСТНОГО МЕНЮ (Фаза перехвата)
+        // Срабатывает раньше, чем браузер успевает показать меню
+        this.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            return false;
+        }, true); 
     }
 
     this.startShell();
@@ -199,15 +208,6 @@ class ProxmoxShellPanel extends LitElement {
   }
 }
 
-// ГЛОБАЛЬНЫЙ ПЕРЕХВАТ КОНТЕКСТНОГО МЕНЮ
-// Блокируем стандартное меню браузера на уровне всего компонента
-const panelDefinition = class extends ProxmoxShellPanel {};
-panelDefinition.prototype.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    return false;
-});
-
 if (!customElements.get('proxmox-shell-panel')) {
-  customElements.define('proxmox-shell-panel', panelDefinition);
+  customElements.define('proxmox-shell-panel', ProxmoxShellPanel);
 }
