@@ -45,8 +45,7 @@ class ProxmoxShellPanel extends LitElement {
       }
       #terminal-container {
         flex-grow: 1;
-        /* Убираем отступы, чтобы координаты мыши совпадали */
-        padding: 0; 
+        padding: 0;
         overflow: hidden;
         position: relative;
       }
@@ -74,11 +73,10 @@ class ProxmoxShellPanel extends LitElement {
       fontSize: 14,
       fontFamily: 'monospace',
       theme: { 
-        background: '#1e1e1e'
+        background: '#1e1e1e',
+        selectionBackground: '#264f78'
       },
-      // Возвращаем canvas, он лучше считает координаты
-      rendererType: 'canvas',
-      convertEol: true
+      rendererType: 'canvas' // Canvas лучше для координат
     });
     
     this.fitAddon = new FitAddon();
@@ -88,12 +86,37 @@ class ProxmoxShellPanel extends LitElement {
     if (terminalDiv) {
         this.term.open(terminalDiv);
         
-        // Принудительный пересчет после открытия
-        setTimeout(() => {
-            this.fitAddon.fit();
-            // Хак: принудительно обновляем размеры, чтобы xterm понял, где находится
-            window.dispatchEvent(new Event('resize'));
-        }, 200);
+        // Принудительный пересчет
+        setTimeout(() => this.fitAddon.fit(), 100);
+
+        // --- КОРРЕКЦИЯ КООРДИНАТ МЫШИ ---
+        // Перехватываем mousedown, чтобы xterm.js получил правильные координаты
+        terminalDiv.addEventListener('mousedown', (e) => {
+            const rect = terminalDiv.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            // Создаем новое событие с исправленными координатами
+            const newEvent = new MouseEvent('mousedown', {
+                clientX: rect.left + x,
+                clientY: rect.top + y,
+                bubbles: true,
+                cancelable: true,
+                button: e.button,
+                buttons: e.buttons,
+                view: window
+            });
+            
+            // Останавливаем оригинальное событие и отправляем исправленное
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            
+            // Отправляем событие на внутренний элемент xterm
+            const xtermScreen = terminalDiv.querySelector('.xterm-screen');
+            if (xtermScreen) {
+                xtermScreen.dispatchEvent(newEvent);
+            }
+        }, true); // capture phase - перехватываем раньше xterm
     }
 
     this.startShell();
