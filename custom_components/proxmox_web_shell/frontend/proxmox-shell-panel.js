@@ -1,4 +1,4 @@
-import { LitElement, html, css } from 'https://cdn.jsdelivr.net/npm/lit@2.8.0/index.js?module';
+import { LitElement, html, css } from 'https://cdn.jsdelivr.net/npm/lit@2.8.0/+esm';
 
 class ProxmoxShellPanel extends LitElement {
   static get properties() {
@@ -23,7 +23,7 @@ class ProxmoxShellPanel extends LitElement {
   }
 
   async firstUpdated() {
-    // Динамически загружаем стили xterm, чтобы не ломать импорты
+    // Динамически загружаем стили xterm
     if (!document.getElementById('xterm-css')) {
       const link = document.createElement('link');
       link.id = 'xterm-css';
@@ -32,9 +32,9 @@ class ProxmoxShellPanel extends LitElement {
       document.head.appendChild(link);
     }
 
-    // Динамически загружаем сам xterm и аддон для ресайза
-    const { Terminal } = await import('https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.mjs');
-    const { FitAddon } = await import('https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.mjs');
+    // Динамически загружаем сам xterm и аддон для ресайза через +esm
+    const { Terminal } = await import('https://cdn.jsdelivr.net/npm/xterm@5.3.0/+esm');
+    const { FitAddon } = await import('https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/+esm');
 
     this.term = new Terminal({ 
       cursorBlink: true, 
@@ -94,4 +94,7 @@ class ProxmoxShellPanel extends LitElement {
   }
 }
 
-customElements.define('proxmox-shell-panel', ProxmoxShellPanel);
+// Защита от повторной регистрации компонента
+if (!customElements.get('proxmox-shell-panel')) {
+  customElements.define('proxmox-shell-panel', ProxmoxShellPanel);
+}
