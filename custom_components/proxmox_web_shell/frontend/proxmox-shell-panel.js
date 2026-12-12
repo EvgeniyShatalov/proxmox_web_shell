@@ -62,7 +62,6 @@ class ProxmoxShellPanel extends LitElement {
 
   constructor() {
     super();
-    // Буфер строк для правильной обработки прогресс-баров (\r)
     this.lines = [''];
     this.currentLine = 0;
   }
@@ -105,7 +104,6 @@ class ProxmoxShellPanel extends LitElement {
         }
         if (e.key === 'Backspace') {
             this.sendCommand('\x7f');
-            // Удаляем символ из текущей строки буфера
             if (this.lines[this.currentLine].length > 0) {
                 this.lines[this.currentLine] = this.lines[this.currentLine].slice(0, -1);
                 this.renderTerminal();
@@ -120,8 +118,11 @@ class ProxmoxShellPanel extends LitElement {
   }
 
   appendOutput(text) {
-    // Убираем служебные последовательности (например, включение/выключение вставки)
     text = text.replace(/\x1b\[\?2004[hl]/g, '');
+    
+    // ИСПРАВЛЕНИЕ: Нормализуем переносы строк Windows (\r\n -> \n)
+    // Это предотвращает затирание предыдущих строк
+    text = text.replace(/\r\n/g, '\n');
 
     let currentChunk = '';
     for (let i = 0; i < text.length; i++) {
@@ -134,15 +135,13 @@ class ProxmoxShellPanel extends LitElement {
         } else if (char === '\r') {
             this.lines[this.currentLine] += currentChunk;
             currentChunk = '';
-            // Возврат каретки: сбрасываем текущую строку (для прогресс-баров)
-            this.lines[this.currentLine] = '';
+            this.lines[this.currentLine] = ''; // Сброс для прогресс-бара
         } else {
             currentChunk += char;
         }
     }
     this.lines[this.currentLine] += currentChunk;
 
-    // Ограничиваем размер буфера, чтобы не сожрать память браузера
     if (this.lines.length > 1000) {
         const diff = this.lines.length - 1000;
         this.lines = this.lines.slice(diff);
@@ -169,20 +168,15 @@ class ProxmoxShellPanel extends LitElement {
     }
   }
 
-  // Встроенный парсер ANSI цветов
   parseAnsi(text) {
     let output = '';
     let openSpans = 0;
 
-    // Экранируем HTML
     text = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    
-    // Удаляем оставшиеся управляющие коды (например, очистка строки [K)
     text = text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
 
     for (let i = 0; i < text.length; i++) {
         if (text[i] === '\x1b' && text[i+1] === '[') {
-            // Закрываем предыдущие теги цвета
             while (openSpans > 0) { output += '</span>'; openSpans--; }
 
             let j = i + 2;
@@ -196,14 +190,14 @@ class ProxmoxShellPanel extends LitElement {
                 for (let c of codes) {
                     if (c === 0) { style = ''; break; }
                     else if (c === 1) style += 'font-weight:bold;';
-                    else if (c === 31) style += 'color:#e06c75;'; // Красный
-                    else if (c === 32) style += 'color:#98c379;'; // Зеленый
-                    else if (c === 33) style += 'color:#d19a66;'; // Желтый
-                    else if (c === 34) style += 'color:#61afef;'; // Синий
-                    else if (c === 35) style += 'color:#c678dd;'; // Фиолетовый
-                    else if (c === 36) style += 'color:#56b6c2;'; // Голубой
-                    else if (c === 37) style += 'color:#abb2bf;'; // Белый
-                    else if (c === 90) style += 'color:#5c6370;'; // Серый
+                    else if (c === 31) style += 'color:#e06c75;';
+                    else if (c === 32) style += 'color:#98c379;';
+                    else if (c === 33) style += 'color:#d19a66;';
+                    else if (c === 34) style += 'color:#61afef;';
+                    else if (c === 35) style += 'color:#c678dd;';
+                    else if (c === 36) style += 'color:#56b6c2;';
+                    else if (c === 37) style += 'color:#abb2bf;';
+                    else if (c === 90) style += 'color:#5c6370;';
                     else if (c === 91) style += 'color:#e06c75;'; 
                     else if (c === 92) style += 'color:#98c379;'; 
                     else if (c === 93) style += 'color:#e5c07b;'; 
