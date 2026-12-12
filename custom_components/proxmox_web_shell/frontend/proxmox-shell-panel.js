@@ -52,11 +52,8 @@ class ProxmoxShellPanel extends LitElement {
       #terminal {
         height: 100%;
         width: 100%;
-        /* Принудительно задаем стили для выделения текста */
         --vscode-editor-selectionBackground: #264f78;
       }
-      
-      /* Исправление невидимого выделения и раздвоения */
       .xterm .xterm-selection div {
         background-color: #264f78 !important;
         opacity: 1 !important;
@@ -81,9 +78,8 @@ class ProxmoxShellPanel extends LitElement {
       fontSize: 14,
       theme: { 
         background: '#1e1e1e',
-        selectionBackground: '#264f78' // Принудительный цвет выделения
+        selectionBackground: '#264f78'
       },
-      // Отключаем "умное" перерисовывание, которое вызывает раздвоение
       allowProposedApi: true 
     });
     
@@ -203,6 +199,15 @@ class ProxmoxShellPanel extends LitElement {
   }
 }
 
+// ГЛОБАЛЬНЫЙ ПЕРЕХВАТ КОНТЕКСТНОГО МЕНЮ
+// Блокируем стандартное меню браузера на уровне всего компонента
+const panelDefinition = class extends ProxmoxShellPanel {};
+panelDefinition.prototype.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    return false;
+});
+
 if (!customElements.get('proxmox-shell-panel')) {
-  customElements.define('proxmox-shell-panel', ProxmoxShellPanel);
+  customElements.define('proxmox-shell-panel', panelDefinition);
 }
