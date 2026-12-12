@@ -48,18 +48,15 @@ class ProxmoxShellPanel extends LitElement {
         width: 100%;
       }
       
-      /* СКРЫТАЯ TEXTAREA ДЛЯ КОПИРОВАНИЯ */
-      #hidden-textarea {
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 1px;
-        height: 1px;
-        opacity: 0;
-        border: none;
-        outline: none;
-        pointer-events: none;
-        z-index: -1;
+      /* Отключаем встроенное выделение xterm.js, чтобы оно не рисовало артефакты */
+      .xterm .xterm-selection {
+        display: none !important;
+      }
+      
+      /* Разрешаем нативное выделение текста браузером */
+      .xterm .xterm-rows {
+        user-select: text !important;
+        -webkit-user-select: text !important;
       }
     `;
   }
@@ -80,13 +77,8 @@ class ProxmoxShellPanel extends LitElement {
       cursorBlink: true, 
       fontSize: 14,
       fontFamily: 'monospace',
-      theme: { 
-        background: '#1e1e1e',
-        selectionBackground: '#264f78'
-      },
-      // ИСПОЛЬЗУЕМ DOM-РЕНДЕРЕР (он лучше всего работает с текстом)
-      rendererType: 'dom',
-      // Отключаем кастомное выделение xterm, чтобы оно не рисовало артефакты
+      theme: { background: '#1e1e1e' },
+      rendererType: 'dom', // DOM-рендерер создает настоящие HTML-элементы для текста
       allowProposedApi: false
     });
     
@@ -97,54 +89,40 @@ class ProxmoxShellPanel extends LitElement {
     if (terminalDiv) {
         this.term.open(terminalDiv);
         setTimeout(() => this.fitAddon.fit(), 100);
-
-        // Принудительно включаем нативное выделение текста браузером
-        // (xterm.js в DOM-режиме генерирует настоящие HTML-элементы)
-        const xtermRows = terminalDiv.querySelector('.xterm-rows');
-        if (xtermRows) {
-            xtermRows.style.userSelect = 'text';
-            xtermRows.style.webkitUserSelect = 'text';
-        }
     }
 
     this.startShell();
 
-    // --- Обработка горячих клавиш ---
-    this.term.attachCustomKeyEventHandler((e) => {
+    // --- ОБРАБОТКА КЛАВИАТУРЫ ---
+    // Мы перехватываем события ДО того, как они попадут в xterm.js
+    terminalDiv.addEventListener('keydown', (e) => {
+        // ВСТАВКА (Ctrl+V или Shift+Insert)
+        if (((e.ctrlKey || e.metaKey) && e.key === 'v') || (e.shiftKey && e.key === 'Insert')) {
+            e.preventDefault(); // Блокируем xterm.js (это предотвращает двойную вставку)
+            e.stopPropagation();
+            
+            navigator.clipboard.readText().then(text => {
+                if (text) {
+                    // Отправляем текст напрямую в WebSocket, минуя xterm.js
+                    this.sendCommand(text);
+                }
+            }).catch(err => console.warn('Ошибка вставки:', err));
+        }
+
         // КОПИРОВАНИЕ (Ctrl+C)
         if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
             const selection = window.getSelection().toString();
             if (selection && selection.length > 0) {
+                e.preventDefault();
+                e.stopPropagation();
                 navigator.clipboard.writeText(selection).catch(err => console.warn(err));
-                // Убираем выделение после копирования, чтобы визуально было чисто
-                window.getSelection().removeAllRanges(); 
-                return false; // Блокируем отправку SIGINT
+                window.getSelection().removeAllRanges(); // Убираем выделение
             }
-            return true; // Если нет выделения - отправляем Ctrl+C (прерывание)
+            // Если нет выделения, Ctrl+C не блокируем - xterm отправит ^C на сервер
         }
+    }, true); // capture: true - перехватываем раньше xterm.js
 
-        // ВСТАВКА (Ctrl+V)
-        if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
-            e.preventDefault();
-            navigator.clipboard.readText().then(text => {
-                if (text) this.sendCommand(text);
-            }).catch(err => console.warn(err));
-            return false;
-        }
-
-        // АЛЬТЕРНАТИВНАЯ ВСТАВКА (Shift+Insert)
-        if (e.shiftKey && e.key === 'Insert') {
-            e.preventDefault();
-            navigator.clipboard.readText().then(text => {
-                if (text) this.sendCommand(text);
-            }).catch(err => console.warn(err));
-            return false;
-        }
-
-        return true;
-    });
-
-    // Отправляем ввод пользователя
+    // Отправляем ввод пользователя (обычный набор)
     this.term.onData((data) => {
       if (this.hass) {
         this.hass.connection.sendMessage({
@@ -196,7 +174,6 @@ class ProxmoxShellPanel extends LitElement {
       type: 'proxmox_shell/input',
       data: cmd,
     });
-    if (this.term) this.term.focus();
   }
 
   render() {
