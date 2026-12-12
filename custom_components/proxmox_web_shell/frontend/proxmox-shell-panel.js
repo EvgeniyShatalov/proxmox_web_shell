@@ -45,22 +45,14 @@ class ProxmoxShellPanel extends LitElement {
       }
       #terminal-container {
         flex-grow: 1;
-        padding: 10px;
+        /* Убираем отступы, чтобы координаты мыши совпадали */
+        padding: 0; 
         overflow: hidden;
         position: relative;
       }
       #terminal {
         height: 100%;
         width: 100%;
-      }
-      
-      /* Отключаем любые кастомные слои выделения xterm.js */
-      .xterm .xterm-selection {
-        display: none !important;
-      }
-      /* Разрешаем нативное выделение браузера */
-      .xterm .xterm-rows {
-        user-select: text !important;
       }
     `;
   }
@@ -84,8 +76,9 @@ class ProxmoxShellPanel extends LitElement {
       theme: { 
         background: '#1e1e1e'
       },
-      // Используем нативный DOM-рендеринг
-      rendererType: 'dom' 
+      // Возвращаем canvas, он лучше считает координаты
+      rendererType: 'canvas',
+      convertEol: true
     });
     
     this.fitAddon = new FitAddon();
@@ -94,7 +87,13 @@ class ProxmoxShellPanel extends LitElement {
     const terminalDiv = this.shadowRoot.getElementById('terminal');
     if (terminalDiv) {
         this.term.open(terminalDiv);
-        setTimeout(() => this.fitAddon.fit(), 100);
+        
+        // Принудительный пересчет после открытия
+        setTimeout(() => {
+            this.fitAddon.fit();
+            // Хак: принудительно обновляем размеры, чтобы xterm понял, где находится
+            window.dispatchEvent(new Event('resize'));
+        }, 200);
     }
 
     this.startShell();
