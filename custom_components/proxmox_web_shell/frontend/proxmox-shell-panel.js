@@ -48,13 +48,19 @@ class ProxmoxShellPanel extends LitElement {
         padding: 10px;
         overflow: hidden;
         position: relative;
-        /* Убеждаемся, что контейнер имеет четкие размеры */
-        display: flex;
       }
       #terminal {
-        flex-grow: 1;
         height: 100%;
         width: 100%;
+      }
+      
+      /* Отключаем любые кастомные слои выделения xterm.js */
+      .xterm .xterm-selection {
+        display: none !important;
+      }
+      /* Разрешаем нативное выделение браузера */
+      .xterm .xterm-rows {
+        user-select: text !important;
       }
     `;
   }
@@ -78,7 +84,7 @@ class ProxmoxShellPanel extends LitElement {
       theme: { 
         background: '#1e1e1e'
       },
-      // Используем нативный DOM для более точного выделения
+      // Используем нативный DOM-рендеринг
       rendererType: 'dom' 
     });
     
@@ -88,8 +94,6 @@ class ProxmoxShellPanel extends LitElement {
     const terminalDiv = this.shadowRoot.getElementById('terminal');
     if (terminalDiv) {
         this.term.open(terminalDiv);
-        
-        // Принудительный пересчет размеров после загрузки
         setTimeout(() => this.fitAddon.fit(), 100);
     }
 
