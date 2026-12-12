@@ -1,15 +1,46 @@
-import { LitElement, html } from 'lit';
-import { Terminal } from 'xterm';
-import { FitAddon } from 'xterm-addon-fit';
-import 'xterm/css/xterm.css';
+import { LitElement, html, css } from 'https://cdn.jsdelivr.net/npm/lit@2.8.0/index.js?module';
 
 class ProxmoxShellPanel extends LitElement {
   static get properties() {
     return { hass: { type: Object } };
   }
 
-  firstUpdated() {
-    this.term = new Terminal({ cursorBlink: true, fontSize: 14 });
+  static get styles() {
+    return css`
+      :host {
+        display: block;
+        height: 100%;
+        width: 100%;
+        background-color: #1e1e1e;
+        padding: 10px;
+        box-sizing: border-box;
+      }
+      #terminal {
+        height: 100%;
+        width: 100%;
+      }
+    `;
+  }
+
+  async firstUpdated() {
+    // Динамически загружаем стили xterm, чтобы не ломать импорты
+    if (!document.getElementById('xterm-css')) {
+      const link = document.createElement('link');
+      link.id = 'xterm-css';
+      link.rel = 'stylesheet';
+      link.href = 'https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css';
+      document.head.appendChild(link);
+    }
+
+    // Динамически загружаем сам xterm и аддон для ресайза
+    const { Terminal } = await import('https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.mjs');
+    const { FitAddon } = await import('https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.mjs');
+
+    this.term = new Terminal({ 
+      cursorBlink: true, 
+      fontSize: 14,
+      theme: { background: '#1e1e1e' }
+    });
     const fitAddon = new FitAddon();
     this.term.loadAddon(fitAddon);
     this.term.open(this.shadowRoot.getElementById('terminal'));
@@ -44,7 +75,7 @@ class ProxmoxShellPanel extends LitElement {
         { type: 'proxmox_shell/output' }
       );
     } catch (err) {
-      this.term.writeln('Connection failed: ' + err.message);
+      this.term.writeln('\r\nConnection failed: ' + err.message);
     }
   }
 
@@ -59,12 +90,7 @@ class ProxmoxShellPanel extends LitElement {
   }
 
   render() {
-    return html`
-      <div
-        id="terminal"
-        style="height: 100%; width: 100%; padding: 8px; box-sizing: border-box;"
-      ></div>
-    `;
+    return html`<div id="terminal"></div>`;
   }
 }
 
