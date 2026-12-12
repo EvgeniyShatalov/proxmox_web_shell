@@ -52,6 +52,14 @@ class ProxmoxShellPanel extends LitElement {
       #terminal {
         height: 100%;
         width: 100%;
+        /* Принудительно задаем стили для выделения текста */
+        --vscode-editor-selectionBackground: #264f78;
+      }
+      
+      /* Исправление невидимого выделения и раздвоения */
+      .xterm .xterm-selection div {
+        background-color: #264f78 !important;
+        opacity: 1 !important;
       }
     `;
   }
@@ -71,8 +79,14 @@ class ProxmoxShellPanel extends LitElement {
     this.term = new Terminal({ 
       cursorBlink: true, 
       fontSize: 14,
-      theme: { background: '#1e1e1e' }
+      theme: { 
+        background: '#1e1e1e',
+        selectionBackground: '#264f78' // Принудительный цвет выделения
+      },
+      // Отключаем "умное" перерисовывание, которое вызывает раздвоение
+      allowProposedApi: true 
     });
+    
     this.fitAddon = new FitAddon();
     this.term.loadAddon(this.fitAddon);
     
@@ -84,32 +98,25 @@ class ProxmoxShellPanel extends LitElement {
 
     this.startShell();
 
-    // --- НАЧАЛО: Обработка копирования/вставки через горячие клавиши ---
-    // Используем attachCustomKeyEventHandler, чтобы перехватывать нажатия до того,
-    // как xterm.js отправит их на сервер.
+    // --- Обработка горячих клавиш ---
     this.term.attachCustomKeyEventHandler((e) => {
-        // Ctrl+C (или Cmd+C на Mac) — Копирование
         if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
             const selection = this.term.getSelection();
             if (selection) {
-                // Если есть выделение, копируем в буфер и блокируем отправку SIGINT
                 navigator.clipboard.writeText(selection).catch(err => console.warn(err));
-                return false; // false означает "не передавать это событие в xterm"
+                return false;
             }
-            // Если выделения нет, возвращаем true, чтобы xterm отправил SIGINT
             return true;
         }
 
-        // Ctrl+V (или Cmd+V на Mac) — Вставка
         if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
-            e.preventDefault(); // Блокируем стандартное поведение браузера
+            e.preventDefault();
             navigator.clipboard.readText().then(text => {
                 if (text) this.sendCommand(text);
             }).catch(err => console.warn(err));
-            return false; // Не передавать событие в xterm
+            return false;
         }
 
-        // Shift+Insert — Альтернативная вставка
         if (e.shiftKey && e.key === 'Insert') {
             e.preventDefault();
             navigator.clipboard.readText().then(text => {
@@ -118,9 +125,8 @@ class ProxmoxShellPanel extends LitElement {
             return false;
         }
 
-        return true; // Все остальные клавиши обрабатываются стандартно
+        return true;
     });
-    // --- КОНЕЦ: Обработка копирования/вставки ---
 
     // Отправляем ввод пользователя
     this.term.onData((data) => {
@@ -168,7 +174,6 @@ class ProxmoxShellPanel extends LitElement {
     if (this.term) this.term.dispose();
   }
 
-  // Вспомогательная функция для отправки команд
   sendCommand(cmd) {
     if (!this.hass) return;
     this.hass.connection.sendMessage({
