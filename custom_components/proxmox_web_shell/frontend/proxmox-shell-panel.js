@@ -47,10 +47,12 @@ class ProxmoxShellPanel extends LitElement {
     this.startShell();
 
     this.term.onData((data) => {
-      this.hass.connection.sendMessage({
-        type: 'proxmox_shell/input',
-        data: data,
-      });
+      if (this.hass) {
+        this.hass.connection.sendMessage({
+          type: 'proxmox_shell/input',
+          data: data,
+        });
+      }
     });
 
     this._onResize = () => fitAddon.fit();
@@ -59,18 +61,22 @@ class ProxmoxShellPanel extends LitElement {
 
   async startShell() {
     try {
+      // 1. Запускаем сессию
       await this.hass.connection.sendMessagePromise({
         type: 'proxmox_shell/start',
       });
       
-      this.term.writeln('Connected to Proxmox SSH. Type commands below.\r\n');
-
+      // 2. Подписываемся на поток вывода
       this.unsub = await this.hass.connection.subscribeMessage(
         (event) => {
           if (event.output) this.term.write(event.output);
         },
-        { type: 'proxmox_shell/output' }
+        { type: 'proxmox_shell/subscribe' } 
       );
+      
+      // Выводим сообщение только после успешной подписки
+      this.term.writeln('Connected to Proxmox SSH. Type commands below.\r\n');
+      
     } catch (err) {
       this.term.writeln('\r\nConnection failed: ' + err.message);
     }

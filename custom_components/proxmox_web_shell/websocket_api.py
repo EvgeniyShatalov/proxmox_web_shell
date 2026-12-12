@@ -57,7 +57,8 @@ class SSHSession:
             if transport:
                 transport.set_keepalive(30)
             self.client = client
-            self.channel = client.invoke_shell()
+            # Задаем размер терминала, чтобы избежать артефактов
+            self.channel = client.invoke_shell(term='xterm', width=120, height=40)
             self.channel.settimeout(0.0)
             _LOGGER.info("SSH session established for %s", self.connection_id)
             return True
@@ -120,19 +121,45 @@ async def ws_start(hass: HomeAssistant, connection, msg):
     if await session.connect():
         SESSIONS[session_key] = session
         connection.send_result(msg["id"], {"status": "connected"})
-        hass.async_create_task(stream_output(hass, connection, session, session_key))
     else:
         err = getattr(session, 'error_msg', 'Unknown SSH error')
         connection.send_error(msg["id"], "connection_failed", err)
 
 
-async def stream_output(hass, connection, session, session_key):
+@websocket_api.websocket_command({"type": "proxmox_shell/subscribe"})
+@websocket_api.async_response
+async def ws_subscribe(hass: HomeAssistant, connection, msg):
+    """Подписка на поток вывода SSH."""
+    session_key = id(connection)
+    session = SESSIONS.get(session_key)
+    
+    if not session:
+        connection.send_error(msg["id"], "no_session", "Session not found")
+        return
+        
+    connection.send_result(msg["id"])
+    
+    # Запускаем фоновую задачу и сохраняем ссылку на нее
+    task = hass.async_create_task(stream_output(hass, connection, session, session_key, msg["id"]))
+    session.read_task = task
+
+
+async def stream_output(hass, connection, session, session_key, msg_id):
     """Фоновая задача: потоковая передача вывода SSH в браузер."""
-    while session_key in SESSIONS:
-        output = await hass.async_add_executor_job(session.read_output)
-        if output:
-            connection.send_event({"type": "proxmox_shell/output", "output": output})
-        await asyncio.sleep(0.05)
+    try:
+        while session_key in SESSIONS:
+            output = await hass.async_add_executor_job(session.read_output)
+            if output:
+                connection.send_event(msg_id, {"output": output})
+            await asyncio.sleep(0.05)
+    except asyncio.CancelledError:
+        _LOGGER.debug("Stream output cancelled for %s", session_key)
+    finally:
+        # Если соединение разорвано, удаляем сессию
+        if session_key in SESSIONS:
+            _LOGGER.debug("Cleaning up session %s after stream ended", session_key)
+            del SESSIONS[session_key]
+            await session.close()
 
 
 @websocket_api.websocket_command({"type": "proxmox_shell/input", "data": str})
@@ -154,11 +181,14 @@ async def ws_stop(hass: HomeAssistant, connection, msg):
     session_key = id(connection)
     session = SESSIONS.pop(session_key, None)
     if session:
+        if hasattr(session, 'read_task') and session.read_task:
+            session.read_task.cancel()
         await session.close()
 
 
 def async_register_commands(hass: HomeAssistant):
     """Регистрирует все WebSocket команды."""
     websocket_api.async_register_command(hass, ws_start)
+    websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_input)
     websocket_api.async_register_command(hass, ws_stop)
