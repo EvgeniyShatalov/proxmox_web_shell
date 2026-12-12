@@ -10,8 +10,8 @@ class ProxmoxShellPanel extends LitElement {
       :host {
         display: flex;
         flex-direction: column;
-        /* Жестко фиксируем высоту на весь экран */
-        height: 100vh; 
+        /* Убираем жесткую привязку к 100vh, чтобы не ломать верстку HA */
+        height: 100%; 
         width: 100%;
         background-color: #1e1e1e;
         box-sizing: border-box;
@@ -41,11 +41,13 @@ class ProxmoxShellPanel extends LitElement {
       
       #terminal-container {
         flex-grow: 1;
-        /* Жестко ограничиваем область терминала */
         position: relative; 
-        overflow: hidden;
+        /* Включаем прокрутку для контейнера */
+        overflow: auto; 
         padding: 10px;
         box-sizing: border-box;
+        /* Задаем минимальную высоту, чтобы терминал не схлопывался */
+        min-height: 200px; 
       }
       #terminal {
         height: 100%;
@@ -84,7 +86,7 @@ class ProxmoxShellPanel extends LitElement {
       theme: { background: '#1e1e1e' },
       rendererType: 'dom',
       allowProposedApi: false,
-      scrollback: 5000 // Ограничиваем буфер прокрутки, чтобы не жрало память
+      scrollback: 2000 // Ограничиваем историю
     });
     
     this.fitAddon = new FitAddon();
@@ -93,15 +95,18 @@ class ProxmoxShellPanel extends LitElement {
     const terminalDiv = this.shadowRoot.getElementById('terminal');
     if (terminalDiv) {
         this.term.open(terminalDiv);
-        // Даем время DOM-у отрисоваться и делаем fit
-        setTimeout(() => this.fitAddon.fit(), 100);
+        // Даем время на рендер
+        setTimeout(() => {
+            this.fitAddon.fit();
+            // Небольшой хак, чтобы xterm пересчитал позицию курсора после загрузки
+            this.term.scrollToBottom();
+        }, 150);
     }
 
     this.startShell();
 
     // --- ОБРАБОТКА КЛАВИАТУРЫ ---
     terminalDiv.addEventListener('keydown', (e) => {
-        // ВСТАВКА
         if (((e.ctrlKey || e.metaKey) && e.key === 'v') || (e.shiftKey && e.key === 'Insert')) {
             e.preventDefault(); 
             e.stopPropagation();
@@ -110,7 +115,6 @@ class ProxmoxShellPanel extends LitElement {
             }).catch(err => console.warn('Ошибка вставки:', err));
         }
 
-        // КОПИРОВАНИЕ
         if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
             const selection = window.getSelection().toString();
             if (selection && selection.length > 0) {
@@ -122,7 +126,6 @@ class ProxmoxShellPanel extends LitElement {
         }
     }, true);
 
-    // Отправляем ввод пользователя
     this.term.onData((data) => {
       if (this.hass) {
         this.hass.connection.sendMessage({
@@ -132,7 +135,6 @@ class ProxmoxShellPanel extends LitElement {
       }
     });
 
-    // Обработка изменения размера окна
     this._onResize = () => {
         if (this.fitAddon) this.fitAddon.fit();
     };
