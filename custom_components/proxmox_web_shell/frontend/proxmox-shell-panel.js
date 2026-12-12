@@ -32,17 +32,11 @@ class ProxmoxShellPanel extends LitElement {
         cursor: pointer;
         font-family: inherit;
         font-size: 14px;
-        transition: background-color 0.2s;
       }
-      button:hover {
-        background-color: #0078a8;
-      }
-      button.danger {
-        background-color: #8b0000;
-      }
-      button.danger:hover {
-        background-color: #b30000;
-      }
+      button:hover { background-color: #0078a8; }
+      button.danger { background-color: #8b0000; }
+      button.danger:hover { background-color: #b30000; }
+      
       #terminal-container {
         flex-grow: 1;
         padding: 0;
@@ -52,6 +46,20 @@ class ProxmoxShellPanel extends LitElement {
       #terminal {
         height: 100%;
         width: 100%;
+      }
+      
+      /* СКРЫТАЯ TEXTAREA ДЛЯ КОПИРОВАНИЯ */
+      #hidden-textarea {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        border: none;
+        outline: none;
+        pointer-events: none;
+        z-index: -1;
       }
     `;
   }
@@ -76,7 +84,10 @@ class ProxmoxShellPanel extends LitElement {
         background: '#1e1e1e',
         selectionBackground: '#264f78'
       },
-      rendererType: 'canvas' // Canvas лучше для координат
+      // ИСПОЛЬЗУЕМ DOM-РЕНДЕРЕР (он лучше всего работает с текстом)
+      rendererType: 'dom',
+      // Отключаем кастомное выделение xterm, чтобы оно не рисовало артефакты
+      allowProposedApi: false
     });
     
     this.fitAddon = new FitAddon();
@@ -85,53 +96,34 @@ class ProxmoxShellPanel extends LitElement {
     const terminalDiv = this.shadowRoot.getElementById('terminal');
     if (terminalDiv) {
         this.term.open(terminalDiv);
-        
-        // Принудительный пересчет
         setTimeout(() => this.fitAddon.fit(), 100);
 
-        // --- КОРРЕКЦИЯ КООРДИНАТ МЫШИ ---
-        // Перехватываем mousedown, чтобы xterm.js получил правильные координаты
-        terminalDiv.addEventListener('mousedown', (e) => {
-            const rect = terminalDiv.getBoundingClientRect();
-            const x = e.clientX - rect.left;
-            const y = e.clientY - rect.top;
-            
-            // Создаем новое событие с исправленными координатами
-            const newEvent = new MouseEvent('mousedown', {
-                clientX: rect.left + x,
-                clientY: rect.top + y,
-                bubbles: true,
-                cancelable: true,
-                button: e.button,
-                buttons: e.buttons,
-                view: window
-            });
-            
-            // Останавливаем оригинальное событие и отправляем исправленное
-            e.stopImmediatePropagation();
-            e.preventDefault();
-            
-            // Отправляем событие на внутренний элемент xterm
-            const xtermScreen = terminalDiv.querySelector('.xterm-screen');
-            if (xtermScreen) {
-                xtermScreen.dispatchEvent(newEvent);
-            }
-        }, true); // capture phase - перехватываем раньше xterm
+        // Принудительно включаем нативное выделение текста браузером
+        // (xterm.js в DOM-режиме генерирует настоящие HTML-элементы)
+        const xtermRows = terminalDiv.querySelector('.xterm-rows');
+        if (xtermRows) {
+            xtermRows.style.userSelect = 'text';
+            xtermRows.style.webkitUserSelect = 'text';
+        }
     }
 
     this.startShell();
 
     // --- Обработка горячих клавиш ---
     this.term.attachCustomKeyEventHandler((e) => {
+        // КОПИРОВАНИЕ (Ctrl+C)
         if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
-            const selection = this.term.getSelection();
-            if (selection) {
+            const selection = window.getSelection().toString();
+            if (selection && selection.length > 0) {
                 navigator.clipboard.writeText(selection).catch(err => console.warn(err));
-                return false;
+                // Убираем выделение после копирования, чтобы визуально было чисто
+                window.getSelection().removeAllRanges(); 
+                return false; // Блокируем отправку SIGINT
             }
-            return true;
+            return true; // Если нет выделения - отправляем Ctrl+C (прерывание)
         }
 
+        // ВСТАВКА (Ctrl+V)
         if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
             e.preventDefault();
             navigator.clipboard.readText().then(text => {
@@ -140,6 +132,7 @@ class ProxmoxShellPanel extends LitElement {
             return false;
         }
 
+        // АЛЬТЕРНАТИВНАЯ ВСТАВКА (Shift+Insert)
         if (e.shiftKey && e.key === 'Insert') {
             e.preventDefault();
             navigator.clipboard.readText().then(text => {
