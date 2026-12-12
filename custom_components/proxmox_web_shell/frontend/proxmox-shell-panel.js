@@ -40,94 +40,81 @@ class ProxmoxShellPanel extends LitElement {
       
       #terminal-container {
         flex-grow: 1;
-        position: relative; 
-        overflow: hidden; 
+        overflow: auto; /* Включаем стандартную прокрутку браузера */
         padding: 10px;
         box-sizing: border-box;
-      }
-      #terminal {
-        height: 100%;
-        width: 100%;
+        background-color: #1e1e1e;
       }
       
-      /* Отключаем кастомное выделение xterm, оно все равно кривое в HA */
-      .xterm .xterm-selection {
-        display: none !important;
+      /* Стили для нашего простого терминала */
+      #terminal-output {
+        margin: 0;
+        padding: 0;
+        font-family: monospace;
+        font-size: 14px;
+        line-height: 1.2;
+        color: #e1e1e1;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        outline: none;
+      }
+      
+      /* Стили для скрытого ввода */
+      #terminal-input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
       }
     `;
   }
 
   async firstUpdated() {
-    if (!document.getElementById('xterm-css')) {
-      const link = document.createElement('link');
-      link.id = 'xterm-css';
-      link.rel = 'stylesheet';
-      link.href = 'https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css';
-      document.head.appendChild(link);
-    }
+    const terminalContainer = this.shadowRoot.getElementById('terminal-container');
+    const terminalOutput = this.shadowRoot.getElementById('terminal-output');
 
-    const { Terminal } = await import('https://cdn.jsdelivr.net/npm/xterm@5.3.0/+esm');
-    const { FitAddon } = await import('https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/+esm');
-
-    this.term = new Terminal({ 
-      cursorBlink: true, 
-      fontSize: 14,
-      fontFamily: 'monospace',
-      theme: { background: '#1e1e1e' },
-      rendererType: 'canvas', // Возвращаем Canvas, он стабильнее при прокрутке
-      allowProposedApi: false,
-      scrollback: 5000
-    });
-    
-    this.fitAddon = new FitAddon();
-    this.term.loadAddon(this.fitAddon);
-    
-    const terminalDiv = this.shadowRoot.getElementById('terminal');
-    if (terminalDiv) {
-        this.term.open(terminalDiv);
-        
-        // Даем время на инициализацию
-        setTimeout(() => {
-            this.fitAddon.fit();
-        }, 200);
-    }
+    // Делаем элемент <pre> доступным для ввода
+    terminalOutput.setAttribute('tabindex', '0');
+    terminalOutput.focus();
 
     this.startShell();
 
-    // Обработка клавиатуры
-    terminalDiv.addEventListener('keydown', (e) => {
+    // Обработка клавиатуры (перенаправляем ввод на сервер)
+    terminalOutput.addEventListener('keydown', (e) => {
+        // ВСТАВКА
         if (((e.ctrlKey || e.metaKey) && e.key === 'v') || (e.shiftKey && e.key === 'Insert')) {
             e.preventDefault(); 
-            e.stopPropagation();
             navigator.clipboard.readText().then(text => {
                 if (text) this.sendCommand(text);
             }).catch(err => console.warn('Ошибка вставки:', err));
+            return;
         }
 
+        // КОПИРОВАНИЕ
         if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
-            const selection = this.term.getSelection();
-            if (selection) {
+            const selection = window.getSelection().toString();
+            if (selection && selection.length > 0) {
                 e.preventDefault();
-                e.stopPropagation();
                 navigator.clipboard.writeText(selection).catch(err => console.warn(err));
-                this.term.clearSelection(); // Очищаем выделение xterm
+                window.getSelection().removeAllRanges(); 
             }
+            return;
         }
-    }, true);
 
-    this.term.onData((data) => {
-      if (this.hass) {
-        this.hass.connection.sendMessage({
-          type: 'proxmox_shell/input',
-          data: data,
-        });
-      }
+        // Обычный ввод символов
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
+            this.sendCommand(e.key);
+        }
+        
+        // Обработка Enter, Backspace, Tab
+        if (e.key === 'Enter') this.sendCommand('\r');
+        if (e.key === 'Backspace') this.sendCommand('\x7f');
+        if (e.key === 'Tab') this.sendCommand('\t');
     });
 
-    this._onResize = () => {
-        if (this.fitAddon) this.fitAddon.fit();
-    };
-    window.addEventListener('resize', this._onResize);
+    // Фокус при клике
+    terminalContainer.addEventListener('click', () => {
+        terminalOutput.focus();
+    });
   }
 
   async startShell() {
@@ -139,17 +126,31 @@ class ProxmoxShellPanel extends LitElement {
       this.unsub = await this.hass.connection.subscribeMessage(
         (event) => {
           if (event.output) {
-            this.term.write(event.output);
-            // Небольшая задержка, чтобы Canvas успел перерисоваться перед прокруткой
-            setTimeout(() => this.term.scrollToBottom(), 10);
+            const outputEl = this.shadowRoot.getElementById('terminal-output');
+            if (outputEl) {
+                // Просто добавляем текст в конец
+                outputEl.textContent += event.output;
+                
+                // Прокручиваем контейнер вниз
+                const container = this.shadowRoot.getElementById('terminal-container');
+                if (container) {
+                    container.scrollTop = container.scrollHeight;
+                }
+            }
           }
         },
         { type: 'proxmox_shell/subscribe' } 
       );
       
-      this.term.writeln('Connected to Proxmox SSH. Type commands below.\r\n');
+      const outputEl = this.shadowRoot.getElementById('terminal-output');
+      if (outputEl) {
+          outputEl.textContent += 'Connected to Proxmox SSH. Type commands below.\r\n';
+      }
     } catch (err) {
-      if (this.term) this.term.writeln('\r\nConnection failed: ' + err.message);
+      const outputEl = this.shadowRoot.getElementById('terminal-output');
+      if (outputEl) {
+          outputEl.textContent += '\r\nConnection failed: ' + err.message;
+      }
     }
   }
 
@@ -159,8 +160,6 @@ class ProxmoxShellPanel extends LitElement {
       this.hass.connection.sendMessage({ type: 'proxmox_shell/stop' });
     }
     if (this.unsub) this.unsub();
-    if (this._onResize) window.removeEventListener('resize', this._onResize);
-    if (this.term) this.term.dispose();
   }
 
   sendCommand(cmd) {
@@ -185,7 +184,7 @@ class ProxmoxShellPanel extends LitElement {
         </button>
       </div>
       <div id="terminal-container">
-        <div id="terminal"></div>
+        <pre id="terminal-output"></pre>
       </div>
     `;
   }
