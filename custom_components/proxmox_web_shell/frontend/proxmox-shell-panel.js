@@ -52,11 +52,12 @@ class ProxmoxShellPanel extends LitElement {
       #terminal {
         height: 100%;
         width: 100%;
-        --vscode-editor-selectionBackground: #264f78;
       }
+      
+      /* КРИТИЧЕСКИ ВАЖНО: Отключаем кастомное выделение xterm, 
+         чтобы оно не рисовало артефакты поверх текста */
       .xterm .xterm-selection div {
-        background-color: #264f78 !important;
-        opacity: 1 !important;
+        background-color: transparent !important;
       }
     `;
   }
@@ -73,21 +74,17 @@ class ProxmoxShellPanel extends LitElement {
     const { Terminal } = await import('https://cdn.jsdelivr.net/npm/xterm@5.3.0/+esm');
     const { FitAddon } = await import('https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/+esm');
 
-    // Принудительно используем Canvas-рендерер и отключаем "умные" фичи,
-    // которые вызывают задвоение в Shadow DOM
     this.term = new Terminal({ 
       cursorBlink: true, 
       fontSize: 14,
-      fontFamily: 'monospace', // Используем стандартный моноширинный шрифт
+      fontFamily: 'monospace',
       theme: { 
-        background: '#1e1e1e',
-        selectionBackground: '#264f78'
+        background: '#1e1e1e'
       },
-      rendererType: 'canvas', // Явно указываем Canvas
-      allowProposedApi: false, // Отключаем экспериментальные API
-      allowTransparency: false,
-      convertEol: true,
-      scrollback: 1000
+      // Используем нативный браузерный рендеринг выделения (DOM), 
+      // это самый надежный способ избежать артефактов
+      rendererType: 'dom', 
+      allowProposedApi: false
     });
     
     this.fitAddon = new FitAddon();
@@ -98,11 +95,10 @@ class ProxmoxShellPanel extends LitElement {
         this.term.open(terminalDiv);
         this.fitAddon.fit();
         
-        // ЖЕСТКАЯ БЛОКИРОВКА КОНТЕКСТНОГО МЕНЮ (Фаза перехвата)
+        // Блокировка контекстного меню
         this.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            e.stopImmediatePropagation();
             return false;
         }, true); 
     }
