@@ -10,8 +10,7 @@ class ProxmoxShellPanel extends LitElement {
       :host {
         display: flex;
         flex-direction: column;
-        /* Убираем жесткую привязку к 100vh, чтобы не ломать верстку HA */
-        height: 100%; 
+        height: 100%;
         width: 100%;
         background-color: #1e1e1e;
         box-sizing: border-box;
@@ -42,12 +41,12 @@ class ProxmoxShellPanel extends LitElement {
       #terminal-container {
         flex-grow: 1;
         position: relative; 
-        /* Включаем прокрутку для контейнера */
-        overflow: auto; 
+        /* Убираем overflow: auto, чтобы прокруткой управлял сам xterm.js */
+        overflow: hidden; 
         padding: 10px;
         box-sizing: border-box;
-        /* Задаем минимальную высоту, чтобы терминал не схлопывался */
-        min-height: 200px; 
+        /* Задаем минимальную высоту */
+        min-height: 300px; 
       }
       #terminal {
         height: 100%;
@@ -84,9 +83,9 @@ class ProxmoxShellPanel extends LitElement {
       fontSize: 14,
       fontFamily: 'monospace',
       theme: { background: '#1e1e1e' },
-      rendererType: 'dom',
+      rendererType: 'dom', // DOM-рендерер лучше для текста
       allowProposedApi: false,
-      scrollback: 2000 // Ограничиваем историю
+      scrollback: 5000 // Задаем буфер прокрутки
     });
     
     this.fitAddon = new FitAddon();
@@ -95,10 +94,10 @@ class ProxmoxShellPanel extends LitElement {
     const terminalDiv = this.shadowRoot.getElementById('terminal');
     if (terminalDiv) {
         this.term.open(terminalDiv);
-        // Даем время на рендер
+        
+        // Первичный fit
         setTimeout(() => {
             this.fitAddon.fit();
-            // Небольшой хак, чтобы xterm пересчитал позицию курсора после загрузки
             this.term.scrollToBottom();
         }, 150);
     }
@@ -135,8 +134,12 @@ class ProxmoxShellPanel extends LitElement {
       }
     });
 
+    // Обработка изменения размера окна
     this._onResize = () => {
-        if (this.fitAddon) this.fitAddon.fit();
+        if (this.fitAddon) {
+            this.fitAddon.fit();
+            this.term.scrollToBottom();
+        }
     };
     window.addEventListener('resize', this._onResize);
   }
@@ -149,7 +152,11 @@ class ProxmoxShellPanel extends LitElement {
       
       this.unsub = await this.hass.connection.subscribeMessage(
         (event) => {
-          if (event.output) this.term.write(event.output);
+          if (event.output) {
+            this.term.write(event.output);
+            // Принудительно прокручиваем вниз при получении новых данных
+            this.term.scrollToBottom();
+          }
         },
         { type: 'proxmox_shell/subscribe' } 
       );
