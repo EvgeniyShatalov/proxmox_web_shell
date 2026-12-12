@@ -1,4 +1,5 @@
 import { LitElement, html, css } from 'https://cdn.jsdelivr.net/npm/lit@2.8.0/+esm';
+import { AnsiUp } from 'https://cdn.jsdelivr.net/npm/ansi_up@6.0.8/+esm';
 
 class ProxmoxShellPanel extends LitElement {
   static get properties() {
@@ -40,13 +41,12 @@ class ProxmoxShellPanel extends LitElement {
       
       #terminal-container {
         flex-grow: 1;
-        overflow: auto; /* Включаем стандартную прокрутку браузера */
+        overflow: auto;
         padding: 10px;
         box-sizing: border-box;
         background-color: #1e1e1e;
       }
       
-      /* Стили для нашего простого терминала */
       #terminal-output {
         margin: 0;
         padding: 0;
@@ -58,29 +58,27 @@ class ProxmoxShellPanel extends LitElement {
         word-wrap: break-word;
         outline: none;
       }
-      
-      /* Стили для скрытого ввода */
-      #terminal-input {
-        position: absolute;
-        opacity: 0;
-        pointer-events: none;
-      }
     `;
+  }
+
+  constructor() {
+    super();
+    this.ansiUp = new AnsiUp();
+    // Настраиваем ansi_up для использования CSS-классов вместо inline-стилей,
+    // чтобы было проще переопределять цвета через тему
+    this.ansiUp.use_classes = false; 
   }
 
   async firstUpdated() {
     const terminalContainer = this.shadowRoot.getElementById('terminal-container');
     const terminalOutput = this.shadowRoot.getElementById('terminal-output');
 
-    // Делаем элемент <pre> доступным для ввода
     terminalOutput.setAttribute('tabindex', '0');
     terminalOutput.focus();
 
     this.startShell();
 
-    // Обработка клавиатуры (перенаправляем ввод на сервер)
     terminalOutput.addEventListener('keydown', (e) => {
-        // ВСТАВКА
         if (((e.ctrlKey || e.metaKey) && e.key === 'v') || (e.shiftKey && e.key === 'Insert')) {
             e.preventDefault(); 
             navigator.clipboard.readText().then(text => {
@@ -89,7 +87,6 @@ class ProxmoxShellPanel extends LitElement {
             return;
         }
 
-        // КОПИРОВАНИЕ
         if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
             const selection = window.getSelection().toString();
             if (selection && selection.length > 0) {
@@ -100,21 +97,45 @@ class ProxmoxShellPanel extends LitElement {
             return;
         }
 
-        // Обычный ввод символов
         if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
             this.sendCommand(e.key);
         }
         
-        // Обработка Enter, Backspace, Tab
-        if (e.key === 'Enter') this.sendCommand('\r');
-        if (e.key === 'Backspace') this.sendCommand('\x7f');
+        if (e.key === 'Enter') {
+            this.sendCommand('\r');
+            this.appendOutput('\n'); 
+        }
+        if (e.key === 'Backspace') {
+            this.sendCommand('\x7f');
+            const currentText = terminalOutput.textContent;
+            if (currentText.length > 0) {
+                terminalOutput.textContent = currentText.slice(0, -1);
+            }
+        }
         if (e.key === 'Tab') this.sendCommand('\t');
     });
 
-    // Фокус при клике
     terminalContainer.addEventListener('click', () => {
         terminalOutput.focus();
     });
+  }
+
+  appendOutput(text) {
+    const outputEl = this.shadowRoot.getElementById('terminal-output');
+    if (!outputEl) return;
+
+    // Используем ansi_up для преобразования текста в HTML с цветами
+    const htmlContent = this.ansiUp.ansi_to_html(text);
+    
+    if (htmlContent) {
+        // Вставляем HTML как есть
+        outputEl.innerHTML += htmlContent;
+        
+        const container = this.shadowRoot.getElementById('terminal-container');
+        if (container) {
+            container.scrollTop = container.scrollHeight;
+        }
+    }
   }
 
   async startShell() {
@@ -126,31 +147,15 @@ class ProxmoxShellPanel extends LitElement {
       this.unsub = await this.hass.connection.subscribeMessage(
         (event) => {
           if (event.output) {
-            const outputEl = this.shadowRoot.getElementById('terminal-output');
-            if (outputEl) {
-                // Просто добавляем текст в конец
-                outputEl.textContent += event.output;
-                
-                // Прокручиваем контейнер вниз
-                const container = this.shadowRoot.getElementById('terminal-container');
-                if (container) {
-                    container.scrollTop = container.scrollHeight;
-                }
-            }
+            this.appendOutput(event.output);
           }
         },
         { type: 'proxmox_shell/subscribe' } 
       );
       
-      const outputEl = this.shadowRoot.getElementById('terminal-output');
-      if (outputEl) {
-          outputEl.textContent += 'Connected to Proxmox SSH. Type commands below.\r\n';
-      }
+      this.appendOutput('Connected to Proxmox SSH. Type commands below.\r\n');
     } catch (err) {
-      const outputEl = this.shadowRoot.getElementById('terminal-output');
-      if (outputEl) {
-          outputEl.textContent += '\r\nConnection failed: ' + err.message;
-      }
+      this.appendOutput('\r\nConnection failed: ' + err.message);
     }
   }
 
