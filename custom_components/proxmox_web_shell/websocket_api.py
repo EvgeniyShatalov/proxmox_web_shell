@@ -107,7 +107,6 @@ async def ws_start(hass: HomeAssistant, connection, msg):
         connection.send_error(msg["id"], "not_configured", "Integration not configured")
         return
 
-    # Используем уникальный ключ на основе id объекта соединения
     session_key = id(connection)
     
     session = SSHSession(

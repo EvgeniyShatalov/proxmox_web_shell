@@ -23,7 +23,6 @@ class ProxmoxShellPanel extends LitElement {
   }
 
   async firstUpdated() {
-    // Динамически загружаем стили xterm
     if (!document.getElementById('xterm-css')) {
       const link = document.createElement('link');
       link.id = 'xterm-css';
@@ -32,7 +31,6 @@ class ProxmoxShellPanel extends LitElement {
       document.head.appendChild(link);
     }
 
-    // Динамически загружаем сам xterm и аддон для ресайза через +esm
     const { Terminal } = await import('https://cdn.jsdelivr.net/npm/xterm@5.3.0/+esm');
     const { FitAddon } = await import('https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/+esm');
 
@@ -48,7 +46,6 @@ class ProxmoxShellPanel extends LitElement {
 
     this.startShell();
 
-    // Отправляем ввод пользователя
     this.term.onData((data) => {
       this.hass.connection.sendMessage({
         type: 'proxmox_shell/input',
@@ -56,7 +53,6 @@ class ProxmoxShellPanel extends LitElement {
       });
     });
 
-    // Обработка изменения размера окна
     this._onResize = () => fitAddon.fit();
     window.addEventListener('resize', this._onResize);
   }
@@ -66,6 +62,7 @@ class ProxmoxShellPanel extends LitElement {
       await this.hass.connection.sendMessagePromise({
         type: 'proxmox_shell/start',
       });
+      
       this.term.writeln('Connected to Proxmox SSH. Type commands below.\r\n');
 
       this.unsub = await this.hass.connection.subscribeMessage(
@@ -94,7 +91,6 @@ class ProxmoxShellPanel extends LitElement {
   }
 }
 
-// Защита от повторной регистрации компонента
 if (!customElements.get('proxmox-shell-panel')) {
   customElements.define('proxmox-shell-panel', ProxmoxShellPanel);
 }
