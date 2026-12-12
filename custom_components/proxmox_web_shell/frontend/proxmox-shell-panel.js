@@ -1,5 +1,4 @@
 import { LitElement, html, css } from 'https://cdn.jsdelivr.net/npm/lit@2.8.0/+esm';
-import { AnsiUp } from 'https://cdn.jsdelivr.net/npm/ansi_up@6.0.8/+esm';
 
 class ProxmoxShellPanel extends LitElement {
   static get properties() {
@@ -63,10 +62,9 @@ class ProxmoxShellPanel extends LitElement {
 
   constructor() {
     super();
-    this.ansiUp = new AnsiUp();
-    // Настраиваем ansi_up для использования CSS-классов вместо inline-стилей,
-    // чтобы было проще переопределять цвета через тему
-    this.ansiUp.use_classes = false; 
+    // Буфер строк для правильной обработки прогресс-баров (\r)
+    this.lines = [''];
+    this.currentLine = 0;
   }
 
   async firstUpdated() {
@@ -107,9 +105,10 @@ class ProxmoxShellPanel extends LitElement {
         }
         if (e.key === 'Backspace') {
             this.sendCommand('\x7f');
-            const currentText = terminalOutput.textContent;
-            if (currentText.length > 0) {
-                terminalOutput.textContent = currentText.slice(0, -1);
+            // Удаляем символ из текущей строки буфера
+            if (this.lines[this.currentLine].length > 0) {
+                this.lines[this.currentLine] = this.lines[this.currentLine].slice(0, -1);
+                this.renderTerminal();
             }
         }
         if (e.key === 'Tab') this.sendCommand('\t');
@@ -121,21 +120,113 @@ class ProxmoxShellPanel extends LitElement {
   }
 
   appendOutput(text) {
+    // Убираем служебные последовательности (например, включение/выключение вставки)
+    text = text.replace(/\x1b\[\?2004[hl]/g, '');
+
+    let currentChunk = '';
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (char === '\n') {
+            this.lines[this.currentLine] += currentChunk;
+            currentChunk = '';
+            this.lines.push('');
+            this.currentLine++;
+        } else if (char === '\r') {
+            this.lines[this.currentLine] += currentChunk;
+            currentChunk = '';
+            // Возврат каретки: сбрасываем текущую строку (для прогресс-баров)
+            this.lines[this.currentLine] = '';
+        } else {
+            currentChunk += char;
+        }
+    }
+    this.lines[this.currentLine] += currentChunk;
+
+    // Ограничиваем размер буфера, чтобы не сожрать память браузера
+    if (this.lines.length > 1000) {
+        const diff = this.lines.length - 1000;
+        this.lines = this.lines.slice(diff);
+        this.currentLine -= diff;
+    }
+
+    this.renderTerminal();
+  }
+
+  renderTerminal() {
     const outputEl = this.shadowRoot.getElementById('terminal-output');
     if (!outputEl) return;
 
-    // Используем ansi_up для преобразования текста в HTML с цветами
-    const htmlContent = this.ansiUp.ansi_to_html(text);
-    
-    if (htmlContent) {
-        // Вставляем HTML как есть
-        outputEl.innerHTML += htmlContent;
-        
-        const container = this.shadowRoot.getElementById('terminal-container');
-        if (container) {
-            container.scrollTop = container.scrollHeight;
-        }
+    let htmlContent = '';
+    for (let i = 0; i < this.lines.length; i++) {
+        htmlContent += this.parseAnsi(this.lines[i]) + '\n';
     }
+    
+    outputEl.innerHTML = htmlContent;
+
+    const container = this.shadowRoot.getElementById('terminal-container');
+    if (container) {
+        container.scrollTop = container.scrollHeight;
+    }
+  }
+
+  // Встроенный парсер ANSI цветов
+  parseAnsi(text) {
+    let output = '';
+    let openSpans = 0;
+
+    // Экранируем HTML
+    text = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    
+    // Удаляем оставшиеся управляющие коды (например, очистка строки [K)
+    text = text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+
+    for (let i = 0; i < text.length; i++) {
+        if (text[i] === '\x1b' && text[i+1] === '[') {
+            // Закрываем предыдущие теги цвета
+            while (openSpans > 0) { output += '</span>'; openSpans--; }
+
+            let j = i + 2;
+            while (j < text.length && text[j] !== 'm') j++;
+
+            if (text[j] === 'm') {
+                const code = text.substring(i + 2, j);
+                const codes = code.split(';').map(Number);
+                let style = '';
+
+                for (let c of codes) {
+                    if (c === 0) { style = ''; break; }
+                    else if (c === 1) style += 'font-weight:bold;';
+                    else if (c === 31) style += 'color:#e06c75;'; // Красный
+                    else if (c === 32) style += 'color:#98c379;'; // Зеленый
+                    else if (c === 33) style += 'color:#d19a66;'; // Желтый
+                    else if (c === 34) style += 'color:#61afef;'; // Синий
+                    else if (c === 35) style += 'color:#c678dd;'; // Фиолетовый
+                    else if (c === 36) style += 'color:#56b6c2;'; // Голубой
+                    else if (c === 37) style += 'color:#abb2bf;'; // Белый
+                    else if (c === 90) style += 'color:#5c6370;'; // Серый
+                    else if (c === 91) style += 'color:#e06c75;'; 
+                    else if (c === 92) style += 'color:#98c379;'; 
+                    else if (c === 93) style += 'color:#e5c07b;'; 
+                    else if (c === 94) style += 'color:#61afef;'; 
+                    else if (c === 95) style += 'color:#c678dd;'; 
+                    else if (c === 96) style += 'color:#56b6c2;'; 
+                    else if (c === 97) style += 'color:#ffffff;'; 
+                }
+
+                if (style) {
+                    output += `<span style="${style}">`;
+                    openSpans++;
+                }
+                i = j;
+                continue;
+            }
+        }
+        output += text[i];
+    }
+
+    while (openSpans > 0) { output += '</span>'; openSpans--; }
+
+    return output;
   }
 
   async startShell() {
