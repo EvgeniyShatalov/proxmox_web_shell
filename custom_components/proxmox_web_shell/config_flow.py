@@ -31,12 +31,10 @@ def _generate_ssh_key() -> str:
 
     os.makedirs(os.path.dirname(key_path), exist_ok=True)
 
-    # Удаляем старые ключи, если есть
     for p in (key_path, pub_path):
         if os.path.exists(p):
             os.remove(p)
 
-    # Генерируем ed25519 без пароля
     subprocess.run(
         ["ssh-keygen", "-t", "ed25519", "-f", key_path, "-N", "", "-q"],
         check=True,
@@ -105,24 +103,22 @@ class ProxmoxWebShellConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_ssh_key(self, user_input=None):
-        """Шаг 2: показ команды для Proxmox и ожидание подтверждения."""
+        """Шаг 2: показ команды и ожидание подтверждения."""
+        command = f'mkdir -p ~/.ssh && echo "{self._public_key}" >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys'
+
+        # Если пользователь уже нажал "Подтвердить" (передал command_text)
         if user_input is not None:
             return await self.async_step_finish()
 
-        command = (
-            f'mkdir -p ~/.ssh && '
-            f'echo "{self._public_key}" >> ~/.ssh/authorized_keys && '
-            f'chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys'
-        )
-
+        # Показываем форму с полем, содержащим команду
         return self.async_show_form(
             step_id="ssh_key",
-            data_schema=vol.Schema({}),
+            data_schema=vol.Schema({
+                vol.Required("command_text", default=command): str,
+            }),
             description_placeholders={
-                "public_key": self._public_key,
-                "command": command,
-                "host": self._host,
                 "username": self._username,
+                "host": self._host,
             },
         )
 
@@ -136,20 +132,16 @@ class ProxmoxWebShellConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
         if not valid:
-            command = (
-                f'mkdir -p ~/.ssh && '
-                f'echo "{self._public_key}" >> ~/.ssh/authorized_keys && '
-                f'chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys'
-            )
+            command = f'mkdir -p ~/.ssh && echo "{self._public_key}" >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys'
             return self.async_show_form(
                 step_id="ssh_key",
-                data_schema=vol.Schema({}),
+                data_schema=vol.Schema({
+                    vol.Required("command_text", default=command): str,
+                }),
                 errors={"base": "cannot_connect"},
                 description_placeholders={
-                    "public_key": self._public_key,
-                    "command": command,
-                    "host": self._host,
                     "username": self._username,
+                    "host": self._host,
                 },
             )
 
