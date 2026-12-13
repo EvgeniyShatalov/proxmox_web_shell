@@ -91,25 +91,29 @@ class ProxmoxShellPanel extends LitElement {
   async firstUpdated() {
     const terminalContainer = this.shadowRoot.getElementById('terminal-container');
     const hiddenInput = this.shadowRoot.getElementById('hidden-input');
+    const terminalOutput = this.shadowRoot.getElementById('terminal-output');
 
-    // Фокусируем скрытый инпут при клике на терминал
     terminalContainer.addEventListener('click', () => {
         hiddenInput.focus();
+    });
+
+    terminalOutput.addEventListener('paste', (e) => {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData).getData('text');
+        if (text) this.sendCommand(text);
     });
 
     this.startShell();
   }
 
-  // Обработка обычного ввода (включая вставку из буфера)
   handleInput(e) {
     const text = e.target.value;
     if (text) {
         this.sendCommand(text);
-        e.target.value = ''; // Очищаем поле, чтобы не копилось
+        e.target.value = ''; 
     }
   }
 
-  // Обработка специальных клавиш (Enter, Backspace, стрелки и т.д.)
   handleKeyDown(e) {
     if (e.key === 'Enter') {
         e.preventDefault();
@@ -117,6 +121,9 @@ class ProxmoxShellPanel extends LitElement {
     } else if (e.key === 'Backspace') {
         e.preventDefault();
         this.sendCommand('\x7f');
+    } else if (e.key === 'Delete') {
+        e.preventDefault();
+        this.sendCommand('\x1b[3~');
     } else if (e.key === 'Tab') {
         e.preventDefault();
         this.sendCommand('\t');
@@ -139,18 +146,17 @@ class ProxmoxShellPanel extends LitElement {
             navigator.clipboard.writeText(selection).catch(err => console.warn(err));
             window.getSelection().removeAllRanges();
         } else {
-            // Если ничего не выделено, отправляем Ctrl+C (SIGINT) на сервер
             e.preventDefault();
             this.sendCommand('\x03'); 
         }
     } else if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
-        // Вставка обрабатывается нативно через поле input
+        // Нативная вставка
     }
   }
 
   appendOutput(text) {
     text = text.replace(/\x1b\[\?2004[hl]/g, '');
-    text = text.replace(/\r\n/g, '\n'); // Нормализуем переносы
+    text = text.replace(/\r\n/g, '\n'); 
 
     let currentChunk = '';
     for (let i = 0; i < text.length; i++) {
@@ -164,6 +170,12 @@ class ProxmoxShellPanel extends LitElement {
             this.lines[this.currentLine] += currentChunk;
             currentChunk = '';
             this.lines[this.currentLine] = ''; 
+        } else if (char === '\b') {
+            this.lines[this.currentLine] += currentChunk;
+            currentChunk = '';
+            if (this.lines[this.currentLine].length > 0) {
+                this.lines[this.currentLine] = this.lines[this.currentLine].slice(0, -1);
+            }
         } else {
             currentChunk += char;
         }
@@ -183,11 +195,15 @@ class ProxmoxShellPanel extends LitElement {
     const outputEl = this.shadowRoot.getElementById('terminal-output');
     if (!outputEl) return;
 
+    // Защита выделения: если пользователь выделяет текст, не перерисовываем DOM
+    if (window.getSelection().toString().length > 0) {
+        return;
+    }
+
     let htmlContent = '';
     for (let i = 0; i < this.lines.length; i++) {
         let parsedLine = this.parseAnsi(this.lines[i]);
         
-        // Добавляем мигающий курсор в конец последней строки
         if (i === this.lines.length - 1) {
             parsedLine += '<span class="cursor">█</span>';
         }
@@ -311,7 +327,6 @@ class ProxmoxShellPanel extends LitElement {
       
       <div id="terminal-container">
         <pre id="terminal-output"></pre>
-        <!-- Скрытое поле для перехвата ввода -->
         <input 
             id="hidden-input" 
             type="text" 
