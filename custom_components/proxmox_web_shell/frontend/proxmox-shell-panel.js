@@ -59,7 +59,6 @@ class ProxmoxShellPanel extends LitElement {
         outline: none;
       }
 
-      /* Мигающий курсор */
       .cursor {
         animation: blink 1s step-end infinite;
         background-color: #e1e1e1;
@@ -69,7 +68,6 @@ class ProxmoxShellPanel extends LitElement {
         50% { opacity: 0; }
       }
 
-      /* Скрытое поле ввода */
       #hidden-input {
         position: absolute;
         opacity: 0;
@@ -86,6 +84,7 @@ class ProxmoxShellPanel extends LitElement {
     super();
     this.lines = [''];
     this.currentLine = 0;
+    this.userSelecting = false; // Флаг для паузы обновления при выделении
   }
 
   async firstUpdated() {
@@ -97,6 +96,16 @@ class ProxmoxShellPanel extends LitElement {
         hiddenInput.focus();
     });
 
+    // Отслеживаем выделение мышью, чтобы не сбрасывать его
+    terminalOutput.addEventListener('mousedown', () => { 
+        this.userSelecting = true; 
+    });
+    terminalOutput.addEventListener('mouseup', () => { 
+        this.userSelecting = false; 
+        this.renderTerminal(); // Обновляем после того, как отпустили мышь
+    });
+
+    // Обработка вставки
     terminalOutput.addEventListener('paste', (e) => {
         e.preventDefault();
         const text = (e.clipboardData || window.clipboardData).getData('text');
@@ -120,7 +129,8 @@ class ProxmoxShellPanel extends LitElement {
         this.sendCommand('\r');
     } else if (e.key === 'Backspace') {
         e.preventDefault();
-        this.sendCommand('\x7f');
+        // Отправляем DEL (0x7F). Сервер вернет \b \b
+        this.sendCommand('\x7f'); 
     } else if (e.key === 'Delete') {
         e.preventDefault();
         this.sendCommand('\x1b[3~');
@@ -150,7 +160,7 @@ class ProxmoxShellPanel extends LitElement {
             this.sendCommand('\x03'); 
         }
     } else if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
-        // Нативная вставка
+        // Нативная вставка браузера
     }
   }
 
@@ -170,7 +180,8 @@ class ProxmoxShellPanel extends LitElement {
             this.lines[this.currentLine] += currentChunk;
             currentChunk = '';
             this.lines[this.currentLine] = ''; 
-        } else if (char === '\b') {
+        } else if (char === '\b' || char === '\x08') {
+            // Обработка Backspace от сервера
             this.lines[this.currentLine] += currentChunk;
             currentChunk = '';
             if (this.lines[this.currentLine].length > 0) {
@@ -195,8 +206,8 @@ class ProxmoxShellPanel extends LitElement {
     const outputEl = this.shadowRoot.getElementById('terminal-output');
     if (!outputEl) return;
 
-    // Защита выделения: если пользователь выделяет текст, не перерисовываем DOM
-    if (window.getSelection().toString().length > 0) {
+    // Защита выделения: не обновляем DOM, если пользователь выделяет текст
+    if (this.userSelecting || window.getSelection().toString().length > 0) {
         return;
     }
 
