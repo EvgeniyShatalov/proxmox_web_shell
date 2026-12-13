@@ -84,7 +84,7 @@ class ProxmoxShellPanel extends LitElement {
     super();
     this.lines = [''];
     this.currentLine = 0;
-    this.userSelecting = false; // Флаг для паузы обновления при выделении
+    this.userSelecting = false; 
   }
 
   async firstUpdated() {
@@ -96,16 +96,14 @@ class ProxmoxShellPanel extends LitElement {
         hiddenInput.focus();
     });
 
-    // Отслеживаем выделение мышью, чтобы не сбрасывать его
     terminalOutput.addEventListener('mousedown', () => { 
         this.userSelecting = true; 
     });
     terminalOutput.addEventListener('mouseup', () => { 
         this.userSelecting = false; 
-        this.renderTerminal(); // Обновляем после того, как отпустили мышь
+        this.renderTerminal(); 
     });
 
-    // Обработка вставки
     terminalOutput.addEventListener('paste', (e) => {
         e.preventDefault();
         const text = (e.clipboardData || window.clipboardData).getData('text');
@@ -129,7 +127,6 @@ class ProxmoxShellPanel extends LitElement {
         this.sendCommand('\r');
     } else if (e.key === 'Backspace') {
         e.preventDefault();
-        // Отправляем DEL (0x7F). Сервер вернет \b \b
         this.sendCommand('\x7f'); 
     } else if (e.key === 'Delete') {
         e.preventDefault();
@@ -160,18 +157,31 @@ class ProxmoxShellPanel extends LitElement {
             this.sendCommand('\x03'); 
         }
     } else if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
-        // Нативная вставка браузера
+        // Нативная вставка
     }
   }
 
   appendOutput(text) {
+    text = text.replace(/\x1b\]\d+;.*?\x07/g, '');
     text = text.replace(/\x1b\[\?2004[hl]/g, '');
-    text = text.replace(/\r\n/g, '\n'); 
+    text = text.replace(/\x1b[78]/g, '');
+    text = text.replace(/\x1b\[\?25[hl]/g, '');
+    text = text.replace(/\x1b\[[0-9]*[K]/g, '');
+    text = text.replace(/\r\n/g, '\n');
 
     let currentChunk = '';
     for (let i = 0; i < text.length; i++) {
         const char = text[i];
-        if (char === '\n') {
+        
+        if (char === '\x1b' && text.substring(i, i+3) === '\x1b[P') {
+            this.lines[this.currentLine] += currentChunk;
+            currentChunk = '';
+            if (this.lines[this.currentLine].length > 0) {
+                this.lines[this.currentLine] = this.lines[this.currentLine].slice(0, -1);
+            }
+            i += 2;
+        }
+        else if (char === '\n') {
             this.lines[this.currentLine] += currentChunk;
             currentChunk = '';
             this.lines.push('');
@@ -181,7 +191,6 @@ class ProxmoxShellPanel extends LitElement {
             currentChunk = '';
             this.lines[this.currentLine] = ''; 
         } else if (char === '\b' || char === '\x08') {
-            // Обработка Backspace от сервера
             this.lines[this.currentLine] += currentChunk;
             currentChunk = '';
             if (this.lines[this.currentLine].length > 0) {
@@ -206,7 +215,6 @@ class ProxmoxShellPanel extends LitElement {
     const outputEl = this.shadowRoot.getElementById('terminal-output');
     if (!outputEl) return;
 
-    // Защита выделения: не обновляем DOM, если пользователь выделяет текст
     if (this.userSelecting || window.getSelection().toString().length > 0) {
         return;
     }
